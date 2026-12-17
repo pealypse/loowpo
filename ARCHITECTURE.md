@@ -8,7 +8,7 @@ STATUS: INITIALIZED (2026-12-17)
 - **Purpose:** Client-side Minecraft performance mod (Fabric only) intended to compete with Sodium 0.9.4 on Minecraft 26.4, benchmarked honestly (vanilla vs Sodium vs Loowpo). Original code only — Sodium is used solely as a compiled benchmarking mod; its source is never read (PolyForm Shield).
 - **Type:** Minecraft Fabric client mod (Java)
 - **Primary outputs / deliverables:** `build/libs/loowpo-<version>.jar`; git releases tagged `vX.Y.Z` on GitHub
-- **Current state:** v0.2.0 — persistent settings (`config/loowpo.json`), in-game tweaks screen (button inside vanilla Video Settings), and three bounded client tweaks (effective-render-distance cap, entity distance cull, chunk-ingest rate scale), each off-switchable. Performance benefit **unmeasured** (benchmark harness is a later step); declares `breaks: sodium` (DEC-0005).
+- **Current state:** v0.3.0 — Loowpo replaces the Video Settings screen (tabbed/searchable UI over real vanilla `OptionInstance`s + Loowpo page, deferred Apply/Undo/Done, vanilla escape-hatch button), persistent `config/loowpo.json`, and three bounded client tweaks (effective-render-distance cap, entity distance cull, chunk-ingest rate scale), each off-switchable. Performance benefit **unmeasured** (benchmark harness is a later step); declares `breaks: sodium` (DEC-0005/0006).
 
 ## 2. Stack and tooling
 
@@ -81,22 +81,22 @@ loowpo/
 - **Key files:** `src/client/java/loowpo/client/LoowpoClient.java`
 - **Hazard learned 2026-12-17:** entrypoint class must not have a private constructor — Loader instantiates reflectively (`IllegalAccessException` otherwise; caught by headless run, fixed).
 
-### LoowpoConfig + settings screen (v0.2.0)
-- **Responsibility:** Persistent tweaks. `LoowpoConfig` (Gson JSON at `<configDir>/loowpo.json`, clamped on load, defaults = vanilla visuals) is read live by every mixin. `LoowpoSettingsScreen` cycles write values in memory; closing saves, and if radius/master/streaming changed calls vanilla `levelExtractor.allChanged()` to rebuild render data at the new effective distance.
-- **Depends on:** `FabricLoader.getConfigDir()`, Gson (via Minecraft libraries), vanilla `Screen`/`CycleButton` (26.4 sources verified).
-- **Used by:** `LoowpoClient` (loads once), all mixins (read singleton), `VideoSettingsScreenButtonMixin` (opens screen).
-- **Key files:** `config/LoowpoConfig.java`, `screen/LoowpoSettingsScreen.java`
+### LoowpoConfig + replacement video screen (v0.3.0; DEC-0006)
+- **Responsibility:** Persistent tweaks. `LoowpoConfig` (Gson JSON at `<configDir>/loowpo.json`, clamped on load, defaults = vanilla visuals) is read live by every mixin. `LoowpoVideoSettingsScreen extends VideoSettingsScreen` replaces the whole video UI: sidebar pages (General/Quality/Performance/Loowpo/Advanced) over the real vanilla `OptionInstance`s, search box, scrolling grid, deferred Apply (persist + `allChanged()` when geometry-affecting values changed) / Undo (restore snapshots) / Done (enabled only with nothing pending), ESC clears search or undoes, plus a Vanilla escape-hatch button. Replaces the v0.2.0 separate screen + button entirely.
+- **Depends on:** `FabricLoader.getConfigDir()`, Gson (via Minecraft libraries), vanilla `Screen`/`CycleButton`/`EditBox`/`OptionInstance` (26.4 sources verified via `genSources`).
+- **Used by:** `LoowpoClient` (loads config once), all mixins (read singleton), `VideoSettingsRedirectMixin` (opens this screen instead of vanilla's).
+- **Key files:** `config/LoowpoConfig.java`, `screen/LoowpoVideoSettingsScreen.java`
 
 ### The four mixins (v0.2.0)
 - `OptionsMixin` — `@Inject RETURN` on `Options.getEffectiveRenderDistance()` caps it to `streamRadiusChunks` (feeds `ViewArea` radius + fog state). Render-only streaming: server data untouched.
 - `EntityRenderDispatcherMixin` — cancellable HEAD on `shouldRender(...)` culls entities beyond `entityDistanceBlocks` from the passed camera position.
 - `ChunkBatchSizeCalculatorMixin` — scales `getDesiredChunksPerTick()` by `chunkIngestScale` (multiplayer client-paced chunk batches; memory connection in singleplayer largely bypasses it).
-- `VideoSettingsScreenButtonMixin` — RETURN inject on `VideoSettingsScreen.addOptions()` adds the "Loowpo Settings" button. **`addRenderableWidget` is inherited from `Screen`; a `@Shadow` for it is NOT located when targeting the subclass (proven in dev-run log 2026-12-17) — invoked reflectively instead.**
+- `VideoSettingsRedirectMixin` — HEAD cancellable inject on `OptionsScreen.openScreenButton(...)`: for the `options.video` caption, returns a button opening `LoowpoVideoSettingsScreen` instead of vanilla's. (v0.2.0's button-into-own-screen design was rejected by the user and deleted.)
 - All gated on `config.enabled`; `defaultRequire: 1` makes target drift fail loudly in dev.
 
 ## 6. Data and control flow
 
-Loader reads `fabric.mod.json` → instantiates `LoowpoClient` → loads `loowpo.json` → vanilla proceeds unchanged at default values. In Video Settings, "Loowpo Settings" opens our screen; closing persists config and (only if geometry-affecting values changed) calls `levelExtractor.allChanged()`, which recreates the section tracker and invalidates compiled geometry at the new effective render distance. Mixins then read the live singleton per frame/packet — no restart, no reload.
+Loader reads `fabric.mod.json` → instantiates `LoowpoClient` → loads `loowpo.json` → vanilla proceeds unchanged at default values. Clicking Video in Options is redirected to `LoowpoVideoSettingsScreen`; Apply persists options + config and (only if geometry-affecting values changed) calls `levelExtractor.allChanged()`, which recreates the section tracker and invalidates compiled geometry at the new effective render distance. Mixins read the live singleton per frame/packet — no restart, no reload.
 
 Release flow: bump `version=` → clean build gate → dedicated release commit + annotated tag → push `main` + tag to origin. Broken/WIP states never reach origin.
 
@@ -166,7 +166,8 @@ Rendering rule (user spec, applies from step 2 on): 26.4 uses Vulkan by default 
 - No performance benefit has been measured yet — tweaks are hypotheses with off-switches until the step-2 benchmark exists. Defaults (caps 0, scale 1.0) reproduce vanilla visuals exactly.
 - Stream-radius cap moves the fog/terrain edge closer (by design); entity cap hides distant entities. Both are visible tradeoffs, not free wins.
 - `breaks: sodium` is declared: hooks touch the subsystem Sodium replaces. Benchmark separately (DEC-0003/0005).
-- The Video Settings button/screen path cannot be exercised by the headless dev run (no screen interaction); it is compile-verified + mixin-apply-verified only. User hardware test: open Video Settings → Loowpo Settings.
+- The replaced Video Settings screen cannot be clicked through by the headless dev run (no screen interaction); it is compile-verified + mixin-apply-verified only. User hardware test: Options → Video (Loowpo UI), Loowpo page, Apply/Undo/ESC, Vanilla escape hatch.
+- RETURN injects must be `cancellable = true` before calling `setReturnValue` (v0.2.0 crashed in-world with `CancellationException` — chunk-batch handler fires per batch, options handler on first cap-active read; headless title runs miss both). Only set the return value when it actually changes.
 
 **Known pre-existing problems (not caused by current work):**
 - Headless dev-run warnings (missing narrator native `libflite.so`, empty main/client resource dirs) are vanilla/Loom dev-environment noise, unrelated to this mod; game reached title screen regardless.
@@ -193,3 +194,4 @@ Rendering rule (user spec, applies from step 2 on): 26.4 uses Vulkan by default 
 - 2026-12-17: Step-1 scaffold added (Gradle/Loom/Fabric 26.4 empty client mod). Build verified PASS; headless `runClient` verified to title screen incl. initializer log line (first attempt crash on private constructor found+fixed — see §5). Real-hardware visual confirmation pending user gate.
 - 2026-12-17: Git/GitHub adopted (origin `pealypse/loowpo`, branch `main`), PolyForm Shield 1.0.0 license added, version→clean-build→commit/tag/push release policy recorded (DEC-0004; see also DEC-0003). v0.1.0 is the first release under this policy.
 - 2026-12-17: v0.2.0 — user-approved scope override (DEC-0005): persistent config, Video-Settings tweaks screen + button, render-streaming radius cap / entity distance cull / chunk-ingest scale mixins, `breaks: sodium`. Clean build + headless load verified (inherited-`@Shadow` mixin failure found on first run, fixed reflectively, rerun clean). Benefit unmeasured; screen visuals pending user hardware test.
+- 2026-12-17: v0.3.0 — user rejected button+separate-screen entry; Video Settings screen itself replaced via `openScreenButton` redirect (tabbed/searchable, Apply/Undo/Done, vanilla escape hatch; DEC-0006). Fixes v0.2.0 in-world `CancellationException` crash (RETURN injects now `cancellable`, set only on change). Clean build + headless load verified; screen interaction pending user hardware test; benefit still unmeasured.

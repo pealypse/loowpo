@@ -16,10 +16,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(ChunkBatchSizeCalculator.class)
 public abstract class ChunkBatchSizeCalculatorMixin {
-	@Inject(method = "getDesiredChunksPerTick", at = @At("RETURN"))
+	@Inject(method = "getDesiredChunksPerTick", at = @At("RETURN"), cancellable = true)
 	private void loowpo$scaleDesiredChunks(final CallbackInfoReturnable<Float> cir) {
 		LoowpoConfig config = LoowpoConfig.get();
-		if (config.enabled) {
+		if (config.enabled && config.chunkIngestScale != 1.0f) {
 			cir.setReturnValue(cir.getReturnValue() * config.chunkIngestScale);
 		}
 	}

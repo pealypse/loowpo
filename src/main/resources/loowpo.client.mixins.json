@@ -8,7 +8,7 @@
 		"OptionsMixin",
 		"EntityRenderDispatcherMixin",
 		"ChunkBatchSizeCalculatorMixin",
-		"VideoSettingsScreenButtonMixin"
+		"VideoSettingsRedirectMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

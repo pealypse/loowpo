@@ -16,11 +16,11 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  */
 @Mixin(Options.class)
 public abstract class OptionsMixin {
-	@Inject(method = "getEffectiveRenderDistance", at = @At("RETURN"))
+	@Inject(method = "getEffectiveRenderDistance", at = @At("RETURN"), cancellable = true)
 	private void loowpo$capEffectiveRenderDistance(final CallbackInfoReturnable<Integer> cir) {
 		LoowpoConfig config = LoowpoConfig.get();
-		if (config.streamingCapActive()) {
-			cir.setReturnValue(Math.min(cir.getReturnValue(), config.streamRadiusChunks));
+		if (config.streamingCapActive() && config.streamRadiusChunks < cir.getReturnValue()) {
+			cir.setReturnValue(config.streamRadiusChunks);
 		}
 	}
 }
