@@ -1,23 +1,34 @@
 package loowpo.client;
 
+import loowpo.client.config.LoowpoConfig;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Empty client entrypoint (plan step 1: a mod that loads, nothing more).
- * No mixins, no rendering changes, no optimizations are active yet.
+ * Client entrypoint. Loads the persistent config; all behaviour lives in
+ * mixins that read {@link LoowpoConfig#get()} live. No explicit constructor:
+ * Fabric Loader instantiates entrypoints reflectively and cannot access a
+ * private one.
  */
 public final class LoowpoClient implements ClientModInitializer {
 	public static final String MOD_ID = "loowpo";
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
-	// No explicit constructor: Fabric Loader instantiates entrypoints
-	// reflectively and cannot access a private constructor.
-
 	@Override
 	public void onInitializeClient() {
-		LOGGER.info("[{}] client initializer ran (empty scaffold; no optimizations active)", MOD_ID);
+		LoowpoConfig config = LoowpoConfig.load(FabricLoader.getInstance().getConfigDir());
+		LOGGER.info(
+			"[{}] settings loaded (enabled={}, streamingEnabled={}, streamRadiusChunks={}, entityCullingEnabled={}, entityDistanceBlocks={}, chunkIngestScale={})",
+			MOD_ID,
+			config.enabled,
+			config.streamingEnabled,
+			config.streamRadiusChunks,
+			config.entityCullingEnabled,
+			config.entityDistanceBlocks,
+			config.chunkIngestScale
+		);
 	}
 }

@@ -4,9 +4,12 @@ Client-side Minecraft performance mod for **Minecraft Java 26.4, Fabric only**,
 intended to compete with Sodium 0.9.4 (benchmarked only as a compiled mod;
 no Sodium source is read, copied, or imitated).
 
-**Status: plan step 1 only** — an empty mod that loads. No optimizations,
-no mixins, no rendering changes yet. Work stops here for confirmation
-before the benchmark harness (step 2) is built.
+**Status: v0.2.0** — settings screen + bounded client tweaks (render-streaming
+radius cap, entity distance cap, chunk-ingest pacing). Performance benefit is
+**not yet measured** — the repeatable benchmark harness is a later step, and
+no FPS claim is made for this version. Loowpo hooks the renderer/options
+subsystem, so it declares itself incompatible with Sodium (`breaks` in
+`fabric.mod.json`): benchmark them separately, never together.
 
 ## Stack (pinned in `gradle.properties`)
 
@@ -30,7 +33,7 @@ export JAVA_HOME=/usr/lib/jvm/java-25-openjdk
 ./gradlew build
 ```
 
-Output jar: `build/libs/loowpo-0.1.0.jar`
+Output jar: `build/libs/loowpo-0.2.0.jar`
 
 ## Run in the dev environment
 
@@ -39,21 +42,46 @@ export JAVA_HOME=/usr/lib/jvm/java-25-openjdk
 ./gradlew runClient
 ```
 
+## Settings (in-game)
+
+Open **Options → Video Settings** and click **Loowpo Settings** (top-right).
+Values persist to `config/loowpo.json` in your game directory and apply
+immediately; defaults reproduce vanilla visuals. Every tweak is optional —
+set `Loowpo enabled` off to get fully vanilla behaviour.
+
+| Setting | Default | What it does / tradeoff |
+|---|---|---|
+| Loowpo enabled | On | Master switch for every tweak below. |
+| Render streaming cap | On | Gates the radius cap. |
+| Stream radius | Vanilla | Caps the *effective* render distance (also fog): sections beyond are never meshed/drawn. Server chunks are untouched. Lower = less client work, terrain edge moves closer (hidden sooner by fog). |
+| Entity distance cap | On | Gates the entity cap. |
+| Entity distance | Vanilla | Hides entities beyond N blocks from the camera, on top of vanilla visibility. Lower = cheaper entity rendering, distant mobs/players vanish sooner. |
+| Chunk ingest rate | x1.0 | Scales how fast the client asks the server to send chunk batches (multiplayer only). Below 1.0: smoother arrival, slower terrain load. Above 1.0: faster arrival, burstier. |
+
+"Streaming" here is **render-only**: the server still generates, ticks, and
+sends exactly what vanilla sends. Unseen chunks are not deleted — they
+simply aren't compiled/drawn until they enter the capped radius, so turning
+around never produces holes. A client mod cannot unload the server's world
+on multiplayer, and this mod does not pretend to.
+
 ## Manual load test (your hardware)
 
 1. Install Fabric Loader 0.20.1 for Minecraft 26.4.
-2. Put Fabric API `0.169.3+26.4` and `build/libs/loowpo-0.1.0.jar` in `mods/`.
-3. Launch. Expect vanilla rendering unchanged; in `logs/latest.log` expect:
-   `[loowpo] client initializer ran (empty scaffold; no optimizations active)`
-
-Do **not** treat step 1 as an optimization or a Sodium replacement: nothing
-is sped up yet, and no Sodium incompatibility is declared until/unless this
-mod replaces the same renderer (see `DECISIONS.md`).
+2. Put Fabric API `0.169.3+26.4` and `build/libs/loowpo-0.2.0.jar` in `mods/`
+   (**without** Sodium — Loowpo declares itself incompatible with it).
+3. Launch. Expect vanilla rendering unchanged at default settings; in
+   `logs/latest.log` expect a `[loowpo] settings loaded (...)` line and a
+   `config/loowpo.json` file created next to your other mod configs.
+4. Open Options → Video Settings → **Loowpo Settings**, change
+   Stream radius to e.g. 8, Done, and confirm far terrain/fog edge moves in.
 
 ## Layout
 
-- `src/client/java/loowpo/client/LoowpoClient.java` — empty client entrypoint
-- `src/main/resources/fabric.mod.json` — mod metadata (client-only)
+- `src/client/java/loowpo/client/LoowpoClient.java` — loads config at startup
+- `src/client/java/loowpo/client/config/LoowpoConfig.java` — persistent settings (`config/loowpo.json`)
+- `src/client/java/loowpo/client/screen/LoowpoSettingsScreen.java` — tweaks screen
+- `src/client/java/loowpo/client/mixin/` — the four hooks (options cap, entity cull, ingest scale, video-settings button)
+- `src/main/resources/fabric.mod.json` / `loowpo.client.mixins.json` — metadata + mixin config
 - `gradle.properties` — single source of truth for all version pins
 - `LICENSE` — PolyForm Shield License 1.0.0 (see below)
 

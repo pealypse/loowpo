@@ -8,7 +8,7 @@ STATUS: INITIALIZED (2026-12-17)
 - **Purpose:** Client-side Minecraft performance mod (Fabric only) intended to compete with Sodium 0.9.4 on Minecraft 26.4, benchmarked honestly (vanilla vs Sodium vs Loowpo). Original code only — Sodium is used solely as a compiled benchmarking mod; its source is never read (PolyForm Shield).
 - **Type:** Minecraft Fabric client mod (Java)
 - **Primary outputs / deliverables:** `build/libs/loowpo-<version>.jar`; git releases tagged `vX.Y.Z` on GitHub
-- **Current state:** Plan step 1 — empty mod that loads (v0.1.0). No mixins, optimizations, or rendering changes. Stopped for user confirmation before the benchmark harness (step 2).
+- **Current state:** v0.2.0 — persistent settings (`config/loowpo.json`), in-game tweaks screen (button inside vanilla Video Settings), and three bounded client tweaks (effective-render-distance cap, entity distance cull, chunk-ingest rate scale), each off-switchable. Performance benefit **unmeasured** (benchmark harness is a later step); declares `breaks: sodium` (DEC-0005).
 
 ## 2. Stack and tooling
 
@@ -34,9 +34,9 @@ export JAVA_HOME=/usr/lib/jvm/java-25-openjdk   # this machine; adjust elsewhere
 
 | Purpose | Command | Run from | Last result |
 |---------|---------|----------|-------------|
-| Clean build (release gate) | `./gradlew clean build` | project root | PASS 2026-12-17 (see release commit for v0.1.0) |
+| Clean build (release gate) | `./gradlew clean build` | project root | PASS 2026-12-17 for v0.1.0 and v0.2.0 |
 | Build | `./gradlew build` | project root | PASS 2026-12-17 |
-| Run dev client | `./gradlew runClient` | project root | PASS-to-title-screen 2026-12-17 under Xvfb (loader + initializer log lines, atlases created, no crash; stopped by test timeout). Real-GPU/visual confirmation is the user's hardware test |
+| Run dev client | `./gradlew runClient` | project root | PASS-to-title-screen 2026-12-17 under Xvfb for v0.1.0/v0.2.0 (settings-load log line, atlases, no crash; v0.2.0 first attempt exposed a `@Shadow`-inheritance mixin failure — fixed before release, rerun clean). Screen visuals + real-GPU behaviour remain the user's hardware test |
 | Test | `./gradlew test` (via `build`) | project root | NO-SOURCE — no tests exist yet |
 | Release a version | bump `version=` in `gradle.properties` → clean build → `git commit -m "release: vX.Y.Z — ..."` → annotated tag `vX.Y.Z` → `git push origin main vX.Y.Z` | project root | policy set 2026-12-17 (DEC-0004); only ever after a passing clean build |
 | Lint / typecheck / format | none configured |  | none found |
@@ -52,8 +52,13 @@ loowpo/
 ├── build.gradle / settings.gradle / gradle.properties   # build + ALL version pins
 ├── gradle/wrapper/                                      # Gradle 9.8.0 wrapper
 ├── gradlew / gradlew.bat
-├── src/main/resources/fabric.mod.json                   # client-only mod metadata
-├── src/client/java/loowpo/client/LoowpoClient.java      # empty client entrypoint
+├── src/main/resources/fabric.mod.json                   # client-only mod metadata (+ breaks sodium)
+├── src/main/resources/loowpo.client.mixins.json         # mixin config (client, defaultRequire 1)
+├── src/client/java/loowpo/client/LoowpoClient.java      # loads config at startup
+├── src/client/java/loowpo/client/config/LoowpoConfig.java        # persistent settings (loowpo.json)
+├── src/client/java/loowpo/client/screen/LoowpoSettingsScreen.java # tweaks screen
+├── src/client/java/loowpo/client/mixin/                 # Options / EntityRenderDispatcher / ChunkBatchSizeCalculator / VideoSettingsScreen button hooks
+├── docs/superpowers/                                    # spec + plan for v0.2.0
 ├── README.md                                            # build/run/manual-test/release instructions
 ├── ARCHITECTURE.md / DECISIONS.md                       # project memory
 ├── .git/                                                # repo (branch main, origin = GitHub)
@@ -76,9 +81,22 @@ loowpo/
 - **Key files:** `src/client/java/loowpo/client/LoowpoClient.java`
 - **Hazard learned 2026-12-17:** entrypoint class must not have a private constructor — Loader instantiates reflectively (`IllegalAccessException` otherwise; caught by headless run, fixed).
 
+### LoowpoConfig + settings screen (v0.2.0)
+- **Responsibility:** Persistent tweaks. `LoowpoConfig` (Gson JSON at `<configDir>/loowpo.json`, clamped on load, defaults = vanilla visuals) is read live by every mixin. `LoowpoSettingsScreen` cycles write values in memory; closing saves, and if radius/master/streaming changed calls vanilla `levelExtractor.allChanged()` to rebuild render data at the new effective distance.
+- **Depends on:** `FabricLoader.getConfigDir()`, Gson (via Minecraft libraries), vanilla `Screen`/`CycleButton` (26.4 sources verified).
+- **Used by:** `LoowpoClient` (loads once), all mixins (read singleton), `VideoSettingsScreenButtonMixin` (opens screen).
+- **Key files:** `config/LoowpoConfig.java`, `screen/LoowpoSettingsScreen.java`
+
+### The four mixins (v0.2.0)
+- `OptionsMixin` — `@Inject RETURN` on `Options.getEffectiveRenderDistance()` caps it to `streamRadiusChunks` (feeds `ViewArea` radius + fog state). Render-only streaming: server data untouched.
+- `EntityRenderDispatcherMixin` — cancellable HEAD on `shouldRender(...)` culls entities beyond `entityDistanceBlocks` from the passed camera position.
+- `ChunkBatchSizeCalculatorMixin` — scales `getDesiredChunksPerTick()` by `chunkIngestScale` (multiplayer client-paced chunk batches; memory connection in singleplayer largely bypasses it).
+- `VideoSettingsScreenButtonMixin` — RETURN inject on `VideoSettingsScreen.addOptions()` adds the "Loowpo Settings" button. **`addRenderableWidget` is inherited from `Screen`; a `@Shadow` for it is NOT located when targeting the subclass (proven in dev-run log 2026-12-17) — invoked reflectively instead.**
+- All gated on `config.enabled`; `defaultRequire: 1` makes target drift fail loudly in dev.
+
 ## 6. Data and control flow
 
-Loader reads `fabric.mod.json` → instantiates `LoowpoClient` → `onInitializeClient()` logs → vanilla proceeds to title screen unchanged. No state, no config, no ticks yet.
+Loader reads `fabric.mod.json` → instantiates `LoowpoClient` → loads `loowpo.json` → vanilla proceeds unchanged at default values. In Video Settings, "Loowpo Settings" opens our screen; closing persists config and (only if geometry-affecting values changed) calls `levelExtractor.allChanged()`, which recreates the section tracker and invalidates compiled geometry at the new effective render distance. Mixins then read the live singleton per frame/packet — no restart, no reload.
 
 Release flow: bump `version=` → clean build gate → dedicated release commit + annotated tag → push `main` + tag to origin. Broken/WIP states never reach origin.
 
@@ -113,6 +131,7 @@ Rendering rule (user spec, applies from step 2 on): 26.4 uses Vulkan by default 
 | Mod version | `gradle.properties: version=` | jar manifest/metadata via processResources, git tag `vX.Y.Z` |
 | License terms | `LICENSE` | everyone; SPDX id mirrored in `fabric.mod.json` |
 | Mod id / entrypoint | `src/main/resources/fabric.mod.json` (+ `version` in `gradle.properties`) | Loader, jar |
+| Tweak values (runtime) | `LoowpoConfig` singleton, persisted to `config/loowpo.json` | all mixins, settings screen |
 | Build/run/release instructions | `README.md` | user |
 | Project status/decisions | this file + `DECISIONS.md` | agents |
 
@@ -125,6 +144,8 @@ Rendering rule (user spec, applies from step 2 on): 26.4 uses Vulkan by default 
 | License | `LICENSE` + SPDX in `fabric.mod.json` + new DEC entry superseding DEC-0004 (get contributor consent first if any exist) |
 | Mod id `loowpo` | `settings.gradle` rootProject.name, `build.gradle` loom mods block, `fabric.mod.json` id + entrypoint class package, `LoowpoClient.MOD_ID` |
 | Entrypoint class | `fabric.mod.json` entrypoints; keep constructor non-private |
+| A config field in `LoowpoConfig` | settings-screen control for it, the consuming mixin, `README.md` settings table, spec §Config |
+| A mixin target signature (game update) | re-verify against `genSources` output for the new version; `defaultRequire: 1` fails loud in dev if stale |
 | Renderer replacement (future) | Declare `breaks` vs Sodium in `fabric.mod.json`, benchmark separately (`DECISIONS.md` DEC-0003) |
 
 ## 11. Invariants and hazards
@@ -140,6 +161,12 @@ Rendering rule (user spec, applies from step 2 on): 26.4 uses Vulkan by default 
 - Literal Loom version `"1.19"` does not resolve — pinned `1.19.7` (verified on Fabric Maven + a real build).
 - Entrypoint classes need an accessible (non-private) constructor.
 - Repo and origin are public under a source-available license — the `Required Notice:` line in `LICENSE` must survive any redistribution of copies.
+
+**Known limitations (v0.2.0):**
+- No performance benefit has been measured yet — tweaks are hypotheses with off-switches until the step-2 benchmark exists. Defaults (caps 0, scale 1.0) reproduce vanilla visuals exactly.
+- Stream-radius cap moves the fog/terrain edge closer (by design); entity cap hides distant entities. Both are visible tradeoffs, not free wins.
+- `breaks: sodium` is declared: hooks touch the subsystem Sodium replaces. Benchmark separately (DEC-0003/0005).
+- The Video Settings button/screen path cannot be exercised by the headless dev run (no screen interaction); it is compile-verified + mixin-apply-verified only. User hardware test: open Video Settings → Loowpo Settings.
 
 **Known pre-existing problems (not caused by current work):**
 - Headless dev-run warnings (missing narrator native `libflite.so`, empty main/client resource dirs) are vanilla/Loom dev-environment noise, unrelated to this mod; game reached title screen regardless.
@@ -165,3 +192,4 @@ Rendering rule (user spec, applies from step 2 on): 26.4 uses Vulkan by default 
 - 2026-12-17: Created + bootstrapped on empty workspace.
 - 2026-12-17: Step-1 scaffold added (Gradle/Loom/Fabric 26.4 empty client mod). Build verified PASS; headless `runClient` verified to title screen incl. initializer log line (first attempt crash on private constructor found+fixed — see §5). Real-hardware visual confirmation pending user gate.
 - 2026-12-17: Git/GitHub adopted (origin `pealypse/loowpo`, branch `main`), PolyForm Shield 1.0.0 license added, version→clean-build→commit/tag/push release policy recorded (DEC-0004; see also DEC-0003). v0.1.0 is the first release under this policy.
+- 2026-12-17: v0.2.0 — user-approved scope override (DEC-0005): persistent config, Video-Settings tweaks screen + button, render-streaming radius cap / entity distance cull / chunk-ingest scale mixins, `breaks: sodium`. Clean build + headless load verified (inherited-`@Shadow` mixin failure found on first run, fixed reflectively, rerun clean). Benefit unmeasured; screen visuals pending user hardware test.
