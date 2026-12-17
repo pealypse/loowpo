@@ -4,7 +4,7 @@ Client-side Minecraft performance mod for **Minecraft Java 26.4, Fabric only**,
 intended to compete with Sodium 0.9.4 (benchmarked only as a compiled mod;
 no Sodium source is read, copied, or imitated).
 
-**Status: v0.3.0** — Loowpo **replaces the Video Settings screen** with its
+**Status: v0.3.1** — Loowpo **replaces the Video Settings screen** with its
 own tabbed, searchable UI (Loowpo page holds the tweaks below; vanilla options
 are reorganised into General/Quality/Performance/Advanced pages). Performance
 benefit is **not yet measured** — the repeatable benchmark harness is a later
@@ -34,7 +34,7 @@ export JAVA_HOME=/usr/lib/jvm/java-25-openjdk
 ./gradlew build
 ```
 
-Output jar: `build/libs/loowpo-0.3.0.jar`
+Output jar: `build/libs/loowpo-0.3.1.jar`
 
 ## Run in the dev environment
 
@@ -73,7 +73,7 @@ on multiplayer, and this mod does not pretend to.
 ## Manual load test (your hardware)
 
 1. Install Fabric Loader 0.20.1 for Minecraft 26.4.
-2. Put Fabric API `0.169.3+26.4` and `build/libs/loowpo-0.3.0.jar` in `mods/`
+2. Put Fabric API `0.169.3+26.4` and `build/libs/loowpo-0.3.1.jar` in `mods/`
    (**without** Sodium — Loowpo declares itself incompatible with it).
 3. Launch. Expect vanilla rendering unchanged at default settings; in
    `logs/latest.log` expect a `[loowpo] settings loaded (...)` line and a

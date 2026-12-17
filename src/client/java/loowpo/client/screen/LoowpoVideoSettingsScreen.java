@@ -19,6 +19,7 @@ import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.options.VideoSettingsScreen;
 import net.minecraft.client.input.KeyEvent;
@@ -42,9 +43,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class LoowpoVideoSettingsScreen extends VideoSettingsScreen {
 	private static final int ROW_H = 24;
-	private static final int SIDEBAR_W = 118;
-	private static final int CONTENT_X = SIDEBAR_W + 16;
-	private static final int CONTENT_Y = 36;
+	private static final int SIDEBAR_W = 104;
+	private static final int CONTENT_X = SIDEBAR_W + 24;
+	private static final int CONTENT_Y = 44;
 	private static final int VIEWPORT_BOTTOM_PAD = 36;
 
 	private record Page(String title, List<OptionInstance<?>> options, boolean loowpoPage) {
@@ -67,6 +68,7 @@ public final class LoowpoVideoSettingsScreen extends VideoSettingsScreen {
 	private @Nullable Button applyButton;
 	private @Nullable Button undoButton;
 	private @Nullable Button doneButton;
+	private @Nullable StringWidget emptyStateWidget;
 	private @Nullable Monitor fullscreenModeMonitor;
 	private @Nullable OptionInstance<Integer> exclusiveFullscreenOption;
 
@@ -177,19 +179,21 @@ public final class LoowpoVideoSettingsScreen extends VideoSettingsScreen {
 		this.contentWidgets.clear();
 		this.baseYPositions.clear();
 
-		this.addRenderableWidget(new StringWidget(8, 10, SIDEBAR_W, 10, Component.literal("Video Settings"), this.font));
+		String titleText = "Video Settings";
+		int titleX = this.width < 420 ? 8 : (this.width - this.font.width(titleText)) / 2;
+		this.addRenderableWidget(new StringWidget(titleX, 10, SIDEBAR_W + 80, 10, Component.literal(titleText), this.font));
 
 		for (int i = 0; i < this.pages.size(); i++) {
 			final int pageIndex = i;
+			String label = (i == this.currentPage ? "> " : "") + this.pages.get(i).title();
 			Button pageButton = Button.builder(
-				Component.literal(this.pages.get(i).title()),
+				Component.literal(label),
 				btn -> {
 					this.currentPage = pageIndex;
 					this.scrollOffset = 0;
 					this.rebuildAll();
 				}
-			).bounds(8, 28 + i * ROW_H, SIDEBAR_W, 20).build();
-			pageButton.active = i != this.currentPage;
+			).bounds(8, CONTENT_Y + i * ROW_H, SIDEBAR_W, 20).build();
 			this.addRenderableWidget(pageButton);
 		}
 
@@ -206,11 +210,11 @@ public final class LoowpoVideoSettingsScreen extends VideoSettingsScreen {
 		this.addRenderableWidget(this.searchBox);
 
 		this.undoButton = Button.builder(Component.literal("Undo"), btn -> this.undoChanges(true))
-			.bounds(this.width - 256, this.height - 28, 80, 20).build();
+			.bounds(this.width - 294, this.height - 28, 90, 20).build();
 		this.applyButton = Button.builder(Component.literal("Apply"), btn -> this.applyChanges())
-			.bounds(this.width - 172, this.height - 28, 80, 20).build();
+			.bounds(this.width - 196, this.height - 28, 90, 20).build();
 		this.doneButton = Button.builder(Component.translatable("gui.done"), btn -> this.onClose())
-			.bounds(this.width - 88, this.height - 28, 80, 20).build();
+			.bounds(this.width - 98, this.height - 28, 90, 20).build();
 		this.addRenderableWidget(this.undoButton);
 		this.addRenderableWidget(this.applyButton);
 		this.addRenderableWidget(this.doneButton);
@@ -229,33 +233,51 @@ public final class LoowpoVideoSettingsScreen extends VideoSettingsScreen {
 		).bounds(8, this.height - 28, 150, 20).build());
 
 		this.createContentWidgets();
+		this.emptyStateWidget = new StringWidget(
+			CONTENT_X, CONTENT_Y + 12, Math.max(60, this.width - CONTENT_X - 16), 10,
+			Component.literal("No settings match your search."), this.font
+		);
+		this.emptyStateWidget.setVisible(false);
+		this.addRenderableWidget(this.emptyStateWidget);
 		this.layoutContent();
 		this.updateControls();
+	}
+
+	@Override
+	public void extractRenderState(final net.minecraft.client.gui.GuiGraphicsExtractor graphics) {
+		// Zone panels behind nav/content (subtle, over the blurred background
+		// the Screen wrapper already drew) so groups read as groups.
+		graphics.fill(4, 32, CONTENT_X - 8, this.height - 36, 0x55000000);
+		graphics.fill(CONTENT_X - 8, 32, this.width - 4, this.height - 36, 0x44000000);
+		super.extractRenderState(graphics);
 	}
 
 	private void createContentWidgets() {
 		Page page = this.pages.get(this.currentPage);
 		int available = this.width - CONTENT_X - 8;
-		int columns = available >= 316 ? 2 : 1;
-		int colW = columns == 2 ? 150 : Math.min(220, available);
+		// Single wide column (vanilla's 310px "big entry" width): labels never
+		// clip, reading order is a simple top-to-bottom scan.
+		int colW = Math.min(310, available);
+		int x = CONTENT_X + Math.max(0, (available - colW) / 2);
 		int slot = 0;
 
+		StringWidget header = new StringWidget(x, CONTENT_Y + slot * ROW_H, colW, 10, Component.literal(page.title()), this.font);
+		this.registerContent(header, CONTENT_Y + slot * ROW_H);
+		slot++;
+
 		for (OptionInstance<?> option : page.options()) {
-			int x = CONTENT_X + (slot % columns) * (colW + 8);
-			int y = CONTENT_Y + (slot / columns) * ROW_H;
-			AbstractWidget widget = option.createButton(this.options, x, y, colW);
-			this.registerContent(widget, y);
+			AbstractWidget widget = option.createButton(this.options, x, CONTENT_Y + slot * ROW_H, colW);
+			this.registerContent(widget, CONTENT_Y + slot * ROW_H);
 			this.optionWidgets.put(option, widget);
 			slot++;
 		}
 		if (page.loowpoPage()) {
-			for (AbstractWidget widget : this.createLoowpoWidgets(slot, columns, colW)) {
-				this.registerContent(widget, CONTENT_Y + (slot / columns) * ROW_H);
+			for (AbstractWidget widget : this.createLoowpoWidgets(slot, colW, x)) {
+				this.registerContent(widget, CONTENT_Y + slot * ROW_H);
 				slot++;
 			}
 		}
-		int rows = Math.max(1, (slot + columns - 1) / columns);
-		this.contentHeight = rows * ROW_H;
+		this.contentHeight = Math.max(1, slot) * ROW_H;
 	}
 
 	private void registerContent(final AbstractWidget widget, final int baseY) {
@@ -264,58 +286,70 @@ public final class LoowpoVideoSettingsScreen extends VideoSettingsScreen {
 		this.baseYPositions.put(widget, baseY);
 	}
 
-	private List<AbstractWidget> createLoowpoWidgets(final int firstSlot, final int columns, final int colW) {
+	private List<AbstractWidget> createLoowpoWidgets(final int firstSlot, final int colW, final int x) {
 		LoowpoConfig c = this.config;
 		List<AbstractWidget> widgets = new ArrayList<>();
 		int slot = firstSlot;
-		widgets.add(CycleButton.onOffBuilder(c.enabled)
-			.create(this.gridX(slot, columns, colW), this.gridY(slot, columns), colW, 20, Component.literal("Loowpo: Enabled"), (b, v) -> c.enabled = v));
+		widgets.add(this.withTooltip(CycleButton.onOffBuilder(c.enabled)
+			.create(x, CONTENT_Y + slot * ROW_H, colW, 20, Component.literal("Loowpo: Enabled"), (b, v) -> c.enabled = v),
+			"Master switch for all Loowpo tweaks."));
 		slot++;
-		widgets.add(CycleButton.onOffBuilder(c.streamingEnabled)
-			.create(this.gridX(slot, columns, colW), this.gridY(slot, columns), colW, 20, Component.literal("Loowpo: Stream cap"), (b, v) -> c.streamingEnabled = v));
+		widgets.add(this.withTooltip(CycleButton.onOffBuilder(c.streamingEnabled)
+			.create(x, CONTENT_Y + slot * ROW_H, colW, 20, Component.literal("Loowpo: Stream cap"), (b, v) -> c.streamingEnabled = v),
+			"Caps effective render distance to Stream radius below."));
 		slot++;
-		widgets.add(CycleButton.<Integer>builder(
+		widgets.add(this.withTooltip(CycleButton.<Integer>builder(
 				(Integer v) -> Component.literal(v == 0 ? "Vanilla" : v + " chunks"),
 				() -> c.streamRadiusChunks
 			)
 			.withValues(List.of(0, 2, 4, 6, 8, 10, 12, 16, 20, 24, 32))
-			.create(this.gridX(slot, columns, colW), this.gridY(slot, columns), colW, 20, Component.literal("Loowpo: Stream radius"), (b, v) -> c.streamRadiusChunks = v));
+			.create(x, CONTENT_Y + slot * ROW_H, colW, 20, Component.literal("Loowpo: Stream radius"), (b, v) -> c.streamRadiusChunks = v),
+			"Sections beyond this radius are not meshed or drawn. Vanilla = no cap."));
 		slot++;
-		widgets.add(CycleButton.onOffBuilder(c.entityCullingEnabled)
-			.create(this.gridX(slot, columns, colW), this.gridY(slot, columns), colW, 20, Component.literal("Loowpo: Entity cap"), (b, v) -> c.entityCullingEnabled = v));
+		widgets.add(this.withTooltip(CycleButton.onOffBuilder(c.entityCullingEnabled)
+			.create(x, CONTENT_Y + slot * ROW_H, colW, 20, Component.literal("Loowpo: Entity cap"), (b, v) -> c.entityCullingEnabled = v),
+			"Caps how far entities are drawn from the camera."));
 		slot++;
-		widgets.add(CycleButton.<Integer>builder(
+		widgets.add(this.withTooltip(CycleButton.<Integer>builder(
 				(Integer v) -> Component.literal(v == 0 ? "Vanilla" : v + " blocks"),
 				() -> c.entityDistanceBlocks
 			)
 			.withValues(List.of(0, 32, 48, 64, 96, 128, 192))
-			.create(this.gridX(slot, columns, colW), this.gridY(slot, columns), colW, 20, Component.literal("Loowpo: Entity distance"), (b, v) -> c.entityDistanceBlocks = v));
+			.create(x, CONTENT_Y + slot * ROW_H, colW, 20, Component.literal("Loowpo: Entity distance"), (b, v) -> c.entityDistanceBlocks = v),
+			"Entities beyond this distance are hidden. Vanilla = no extra cap."));
 		slot++;
-		widgets.add(CycleButton.<Float>builder(
+		widgets.add(this.withTooltip(CycleButton.<Float>builder(
 				(Float v) -> Component.literal("x" + v),
 				() -> c.chunkIngestScale
 			)
 			.withValues(List.of(0.5f, 1.0f, 1.5f, 2.0f))
-			.create(this.gridX(slot, columns, colW), this.gridY(slot, columns), colW, 20, Component.literal("Loowpo: Chunk ingest"), (b, v) -> c.chunkIngestScale = v));
+			.create(x, CONTENT_Y + slot * ROW_H, colW, 20, Component.literal("Loowpo: Chunk ingest"), (b, v) -> c.chunkIngestScale = v),
+			"Scales client chunk-batch request rate (multiplayer). Lower = slower, smoother arrival."));
 		return widgets;
 	}
 
-	private int gridX(final int slot, final int columns, final int colW) {
-		return CONTENT_X + (slot % columns) * (colW + 8);
-	}
-
-	private int gridY(final int slot, final int columns) {
-		return CONTENT_Y + (slot / columns) * ROW_H;
+	private AbstractWidget withTooltip(final AbstractWidget widget, final String text) {
+		widget.setTooltip(Tooltip.create(Component.literal(text)));
+		return widget;
 	}
 
 	private void layoutContent() {
 		int maxScroll = Math.max(0, this.contentHeight - (this.height - VIEWPORT_BOTTOM_PAD - CONTENT_Y));
 		this.scrollOffset = Math.clamp(this.scrollOffset, 0, maxScroll);
+		boolean anyVisible = false;
 		for (AbstractWidget widget : this.contentWidgets) {
 			boolean matches = this.searchQuery.isEmpty()
 				|| widget.getMessage().getString().toLowerCase().contains(this.searchQuery);
-			widget.setVisible(matches);
-			widget.setY(this.baseYPositions.getOrDefault(widget, CONTENT_Y) - this.scrollOffset);
+			int wy = this.baseYPositions.getOrDefault(widget, CONTENT_Y) - this.scrollOffset;
+			// Hide rows outside the viewport instead of drawing them over
+			// the header/footer zones while scrolling.
+			boolean inView = wy + 20 > CONTENT_Y - 4 && wy < this.height - VIEWPORT_BOTTOM_PAD;
+			widget.setVisible(matches && inView);
+			widget.setY(wy);
+			anyVisible |= matches && inView;
+		}
+		if (this.emptyStateWidget != null) {
+			this.emptyStateWidget.setVisible(this.searchQuery.isEmpty() ? false : !anyVisible);
 		}
 	}
 
