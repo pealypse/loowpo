@@ -1,0 +1,167 @@
+# ARCHITECTURE.md
+
+STATUS: INITIALIZED (2026-12-17)
+
+## 1. Overview
+
+- **Name:** Loowpo (mod id `loowpo`, default from workspace name)
+- **Purpose:** Client-side Minecraft performance mod (Fabric only) intended to compete with Sodium 0.9.4 on Minecraft 26.4, benchmarked honestly (vanilla vs Sodium vs Loowpo). Original code only — Sodium is used solely as a compiled benchmarking mod; its source is never read (PolyForm Shield).
+- **Type:** Minecraft Fabric client mod (Java)
+- **Primary outputs / deliverables:** `build/libs/loowpo-<version>.jar`; git releases tagged `vX.Y.Z` on GitHub
+- **Current state:** Plan step 1 — empty mod that loads (v0.1.0). No mixins, optimizations, or rendering changes. Stopped for user confirmation before the benchmark harness (step 2).
+
+## 2. Stack and tooling
+
+| Area | Tool / language | Version | Where pinned or configured |
+|------|-----------------|---------|----------------------------|
+| Language / Gradle JVM / compile target | Java (OpenJDK) | 25 (25.0.5.1 installed via `jdk25-openjdk`); `release = 25` | `build.gradle`; Gradle JVM from `JAVA_HOME` (must point at JDK 25, not this machine's default JDK 27) |
+| Build tool | Gradle wrapper | 9.8.0 | `gradle/wrapper/gradle-wrapper.properties` |
+| Mod loader plugin | Fabric Loom `net.fabricmc.fabric-loom` | 1.19.7 (release pin in 1.19 line; literal `1.19` does not resolve on Fabric Maven) | `gradle.properties: loom_version`; Fabric Maven in `settings.gradle` pluginManagement |
+| Game | Minecraft Java | 26.4 (stable, unobfuscated, Mojang names; no `mappings` line) | `gradle.properties: minecraft_version` |
+| Loader | Fabric Loader | 0.20.1 | `gradle.properties: loader_version` |
+| API lib | Fabric API | 0.169.3+26.4 | `gradle.properties: fabric_api_version` |
+| License (own code) | PolyForm Shield License 1.0.0 | source-available; noncompete for competing products; no copyleft | `LICENSE` (official text + Required Notice); SPDX mirrored in `fabric.mod.json` |
+| Benchmark baseline (not a dependency) | Sodium (compiled mod only) | 0.9.4 for Fabric 26.4 (`mc26.4-0.9.4-fabric`) | external; never a build dependency, source never read |
+| Repository | Git / GitHub | branch `main`, remote `https://github.com/pealypse/loowpo.git` (public) | `.git/config`; release policy in `DECISIONS.md` DEC-0004 |
+
+## 3. Commands
+
+All Gradle commands require JDK 25 as Gradle JVM:
+
+```sh
+export JAVA_HOME=/usr/lib/jvm/java-25-openjdk   # this machine; adjust elsewhere
+```
+
+| Purpose | Command | Run from | Last result |
+|---------|---------|----------|-------------|
+| Clean build (release gate) | `./gradlew clean build` | project root | PASS 2026-12-17 (see release commit for v0.1.0) |
+| Build | `./gradlew build` | project root | PASS 2026-12-17 |
+| Run dev client | `./gradlew runClient` | project root | PASS-to-title-screen 2026-12-17 under Xvfb (loader + initializer log lines, atlases created, no crash; stopped by test timeout). Real-GPU/visual confirmation is the user's hardware test |
+| Test | `./gradlew test` (via `build`) | project root | NO-SOURCE — no tests exist yet |
+| Release a version | bump `version=` in `gradle.properties` → clean build → `git commit -m "release: vX.Y.Z — ..."` → annotated tag `vX.Y.Z` → `git push origin main vX.Y.Z` | project root | policy set 2026-12-17 (DEC-0004); only ever after a passing clean build |
+| Lint / typecheck / format | none configured |  | none found |
+| **THE CHECK (everything)** | `export JAVA_HOME=<JDK25> && ./gradlew clean build` | project root | PASS 2026-12-17 |
+
+**Verification for step 1:** compile + jar inspection (expanded `fabric.mod.json`, entrypoint class present) + headless `runClient` log evidence. User confirms load/visuals on their own hardware before step 2.
+
+## 4. Layout map
+
+```
+loowpo/
+├── LICENSE                                            # PolyForm Shield 1.0.0 + Required Notice
+├── build.gradle / settings.gradle / gradle.properties   # build + ALL version pins
+├── gradle/wrapper/                                      # Gradle 9.8.0 wrapper
+├── gradlew / gradlew.bat
+├── src/main/resources/fabric.mod.json                   # client-only mod metadata
+├── src/client/java/loowpo/client/LoowpoClient.java      # empty client entrypoint
+├── README.md                                            # build/run/manual-test/release instructions
+├── ARCHITECTURE.md / DECISIONS.md                       # project memory
+├── .git/                                                # repo (branch main, origin = GitHub)
+├── run/                 # dev-client run dir (generated; gitignored)
+├── build/ .gradle/      # generated (gitignored)
+└── .gitignore
+```
+
+- **Entry points:** `loowpo.client.LoowpoClient` (`client` entrypoint in `fabric.mod.json`)
+- **Generated / do-not-edit:** `build/`, `.gradle/`, `run/`
+- **Ignored / vendored:** none
+
+## 5. Components
+
+### LoowpoClient (only component so far)
+- **Responsibility:** Step-1 placeholder. Logs one line on client init; proves the mod loads. No behavior.
+- **Depends on:** Fabric Loader `ClientModInitializer` (in loader 0.20.1, verified via jar `javap`), SLF4J.
+- **Used by:** Fabric Loader via `fabric.mod.json` `client` entrypoint.
+- **Public surface:** `MOD_ID = "loowpo"`.
+- **Key files:** `src/client/java/loowpo/client/LoowpoClient.java`
+- **Hazard learned 2026-12-17:** entrypoint class must not have a private constructor — Loader instantiates reflectively (`IllegalAccessException` otherwise; caught by headless run, fixed).
+
+## 6. Data and control flow
+
+Loader reads `fabric.mod.json` → instantiates `LoowpoClient` → `onInitializeClient()` logs → vanilla proceeds to title screen unchanged. No state, no config, no ticks yet.
+
+Release flow: bump `version=` → clean build gate → dedicated release commit + annotated tag → push `main` + tag to origin. Broken/WIP states never reach origin.
+
+## 7. External dependencies and integrations
+
+| Dependency / service | Purpose | Integration lives in | Config / env var names |
+|----------------------|---------|----------------------|------------------------|
+| Minecraft 26.4 + Fabric Loader 0.20.1 + Fabric API 0.169.3+26.4 | runtime/dev classpath | `build.gradle` dependencies from `gradle.properties` pins | `JAVA_HOME` must be JDK 25 |
+| Sodium 0.9.4 (compiled jar, benchmark only) | baseline comparison in step 2+ | external mods folder only | n/a — never read its source |
+| GitHub repo `pealypse/loowpo` (public) | source hosting + releases | git `origin`, branch `main`, tags `vX.Y.Z` | `gh` CLI logged in as `pealypse` (https) |
+
+Rendering rule (user spec, applies from step 2 on): 26.4 uses Vulkan by default with OpenGL fallback; render through Mojang's Blaze3D API, no raw OpenGL calls. Verify every class/method against 26.4 game code — never guess names.
+
+## 8. Conventions (observed, not aspirational)
+
+- **Naming:** mod id `loowpo`; Java package `loowpo.client`; split environment source sets (`src/main`, `src/client/java`) per Loom template; release tags `vX.Y.Z`.
+- **Structure:** version pins only in `gradle.properties`; metadata template only in `fabric.mod.json` (`${version}` expanded at build); license text only in `LICENSE` (SPDX id mirrored in `fabric.mod.json`).
+- **Formatting / style:** tabs in Gradle/JSON files (template style); Java 25 release target.
+- **Error handling:** none yet (entrypoint logs only).
+- **Testing / verification style:** compile after every change; headless `runClient` log check; numbers only from measured runs (plan rules). No unit tests yet.
+- **Documentation / writing style and terminology:** `README.md` for humans, this file for agents. "Step 1/2/3/4" refers to the user's plan.
+- **Commit / release rules (DEC-0004):** branch `main`; every version bump gets its own `release: vX.Y.Z — <summary>` commit + annotated tag `vX.Y.Z`; push to origin only after `./gradlew clean build` (JDK 25) passes (plus load sanity when user-visible behavior changed); never push broken/WIP; never commit `build/`, `.gradle/`, `run/`, logs or secrets.
+- **Reference examples:**
+  - New client entrypoint/feature: copy `src/client/java/loowpo/client/LoowpoClient.java`
+  - Build/template shape: Fabric example mod 26.4 branch (primary reference used; not Sodium)
+
+## 9. Sources of truth
+
+| Fact | Defined in (single source) | Consumed by |
+|------|----------------------------|-------------|
+| All dependency/game/plugin versions | `gradle.properties` | `build.gradle`, wrapper, `fabric.mod.json` depends ranges (hand-mirrored — keep in sync) |
+| Mod version | `gradle.properties: version=` | jar manifest/metadata via processResources, git tag `vX.Y.Z` |
+| License terms | `LICENSE` | everyone; SPDX id mirrored in `fabric.mod.json` |
+| Mod id / entrypoint | `src/main/resources/fabric.mod.json` (+ `version` in `gradle.properties`) | Loader, jar |
+| Build/run/release instructions | `README.md` | user |
+| Project status/decisions | this file + `DECISIONS.md` | agents |
+
+## 10. Coupling map ("if you change X, also change Y")
+
+| If you change | You must also check or change |
+|---------------|-------------------------------|
+| Any version pin in `gradle.properties` | `fabric.mod.json` depends (`fabricloader`, `minecraft`, `java`), `README.md` stack table, this file §2 |
+| Mod version `version=` | clean build → dedicated release commit → annotated tag `vX.Y.Z` → push both (DEC-0004); `README.md` if instructions mention the jar name |
+| License | `LICENSE` + SPDX in `fabric.mod.json` + new DEC entry superseding DEC-0004 (get contributor consent first if any exist) |
+| Mod id `loowpo` | `settings.gradle` rootProject.name, `build.gradle` loom mods block, `fabric.mod.json` id + entrypoint class package, `LoowpoClient.MOD_ID` |
+| Entrypoint class | `fabric.mod.json` entrypoints; keep constructor non-private |
+| Renderer replacement (future) | Declare `breaks` vs Sodium in `fabric.mod.json`, benchmark separately (`DECISIONS.md` DEC-0003) |
+
+## 11. Invariants and hazards
+
+**Invariants:**
+- Gradle JVM and compile target are Java 25 (`release = 25`); MC 26.4 is unobfuscated — Mojang names, plugin `net.fabricmc.fabric-loom`, no `mappings`, `implementation` not `modImplementation`, no `remapJar`.
+- Original code only; Sodium source must never be read/copied.
+- No speedup number may be reported unless measured.
+- Nothing reaches origin `main` except clean-build-passing versions (DEC-0004).
+
+**Hazards / fragile areas:**
+- This machine's default `java` is 27 (`/usr/lib/jvm/java-27-openjdk`); forgetting `JAVA_HOME=<JDK25>` is the easiest way to break/confuse builds.
+- Literal Loom version `"1.19"` does not resolve — pinned `1.19.7` (verified on Fabric Maven + a real build).
+- Entrypoint classes need an accessible (non-private) constructor.
+- Repo and origin are public under a source-available license — the `Required Notice:` line in `LICENSE` must survive any redistribution of copies.
+
+**Known pre-existing problems (not caused by current work):**
+- Headless dev-run warnings (missing narrator native `libflite.so`, empty main/client resource dirs) are vanilla/Loom dev-environment noise, unrelated to this mod; game reached title screen regardless.
+
+## 12. Environments and configuration
+
+- Dev machine: Arch-based Linux (Nyarch), Ryzen 5 5600H, JDKs 11/25/27 installed under `/usr/lib/jvm/`; JDK 25 installed 2026-12-17 via pacman (`jdk25-openjdk 25.0.5.1.u2-1`, sudo per user instruction).
+- Gradle 9.8.0 distribution zip checksum verified against services.gradle.org `.sha256` before first wrapper generation; thereafter wrapper-managed.
+- Git: local (repo-only) identity `pealypse <370180342+pealypse@users.noreply.github.com>` set 2026-12-17 (from `gh api user`: login `pealypse`, id `370180342`, no public email); `gh` authenticated via keyring, https protocol.
+- User's own gaming hardware is the visual/performance test environment (plan step 1 gate + all benchmarks).
+- No secrets in project files or git history. (Sudo password was supplied in chat for the JDK install and is recorded nowhere in the repo.)
+
+## 13. Glossary
+
+| Term | Meaning |
+|------|---------|
+| Step 1–4 | User's plan: 1 empty loading mod → 2 benchmark harness → 3 profile vanilla, propose 3 bottlenecks, user picks one → 4 implement one optimization at a time with off-switch + before/after benchmark |
+| THE CHECK | `export JAVA_HOME=<JDK25> && ./gradlew clean build` |
+| Release (in git sense) | A version bump in `gradle.properties` + dedicated commit + annotated tag `vX.Y.Z`, pushed only after THE CHECK passes (DEC-0004) |
+
+## 14. Change log of this file
+
+- 2026-12-17: Created + bootstrapped on empty workspace.
+- 2026-12-17: Step-1 scaffold added (Gradle/Loom/Fabric 26.4 empty client mod). Build verified PASS; headless `runClient` verified to title screen incl. initializer log line (first attempt crash on private constructor found+fixed — see §5). Real-hardware visual confirmation pending user gate.
+- 2026-12-17: Git/GitHub adopted (origin `pealypse/loowpo`, branch `main`), PolyForm Shield 1.0.0 license added, version→clean-build→commit/tag/push release policy recorded (DEC-0004; see also DEC-0003). v0.1.0 is the first release under this policy.
